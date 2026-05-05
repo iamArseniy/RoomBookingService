@@ -1,0 +1,43 @@
+services:
+  db:
+    image: docker.io/postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-booking_db}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qwerty007}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-booking_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  migrate:
+    image: docker.io/migrate/migrate:latest
+    volumes:
+      - ./migrations:/migrations
+    command: ["-path", "/migrations", "-database", "postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-qwerty007}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-booking_db}?sslmode=disable", "up"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-qwerty007}@db:5432/${POSTGRES_DB:-booking_db}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:-super-secret-key}
+      SERVER_PORT: 8080
+
+volumes:
+  db_data: {}
