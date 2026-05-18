@@ -1,43 +1,66 @@
 services:
   db:
-    image: docker.io/postgres:16-alpine
+    image: postgres:16-alpine
+    container_name: room-booking-db
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-booking_db}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qwerty007}
+      POSTGRES_DB: booking_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: qwerty007
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "5433:5432"
     volumes:
-      - db_data:/var/lib/postgresql/data
+      - room_booking_pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-booking_db}"]
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d booking_db" ]
       interval: 5s
       timeout: 5s
-      retries: 15
-      start_period: 30s
-
-  migrate:
-    image: docker.io/migrate/migrate:latest
-    volumes:
-      - ./migrations:/migrations
-    command: ["-path", "/migrations", "-database", "postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-qwerty007}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-booking_db}?sslmode=disable", "up"]
-    depends_on:
-      db:
-        condition: service_healthy
+      retries: 10
 
   app:
-    build: .
+    image: room-booking:${APP_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: room-booking-app
+    environment:
+      DATABASE_URL: postgres://postgres:qwerty007@db:5432/booking_db?sslmode=disable
+      JWT_SECRET: super-secret-key
+      SERVER_PORT: 8080
     ports:
       - "8080:8080"
     depends_on:
-      migrate:
-        condition: service_completed_successfully
       db:
         condition: service_healthy
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-qwerty007}@db:5432/${POSTGRES_DB:-booking_db}?sslmode=disable
-      JWT_SECRET: ${JWT_SECRET:-super-secret-key}
-      SERVER_PORT: 8080
+
+  loki:
+    image: grafana/loki:3.2.0
+    container_name: room-booking-loki
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./config/loki/local-config.yaml:/etc/loki/local-config.yaml
+
+  promtail:
+    image: grafana/promtail:3.2.0
+    container_name: room-booking-promtail
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./config/promtail/config.yml:/etc/promtail/config.yml
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: room-booking-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./config/grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - loki
 
 volumes:
-  db_data: {}
+  room_booking_pg_data:
